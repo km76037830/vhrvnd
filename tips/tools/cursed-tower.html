@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>디아블로 이모탈 - 저주받은 탑 2개조 교차 파밍 동선 시뮬레이터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #0d0f14;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 7px;
+            border-radius: 999px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #d4af37;
+            border: 2px solid #fff;
+            margin-top: -6px;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(212, 175, 55, 0.85);
+        }
+        .map-viewport {
+            aspect-ratio: 1 / 1;
+            box-shadow: 0 0 45px rgba(0, 0, 0, 0.95), inset 0 0 20px rgba(212, 175, 55, 0.08);
+        }
+        @keyframes pulse-swap {
+            0%, 100% { opacity: 0.9; transform: translateX(-50%) scale(1); }
+            50% { opacity: 1; transform: translateX(-50%) scale(1.04); }
+        }
+        .swap-toast-anim {
+            animation: pulse-swap 1s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center p-3 sm:p-5 bg-[#0d0f14]">
+
+    <!-- 상단 헤더 & 상태 배너 -->
+    <header class="w-full max-w-6xl mb-3">
+        <div class="w-full flex flex-col md:flex-row items-center justify-between gap-3 bg-[#141821] border border-[#d4af37]/30 rounded-2xl p-3.5 shadow-2xl">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/50 flex items-center justify-center shrink-0">
+                    <svg class="w-6 h-6 text-[#d4af37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold text-[#d4af37] tracking-tight">저주받은 탑 2개조 교차 파밍 동선 시뮬레이터</h1>
+                    <p class="text-xs text-slate-400">시작 지점 출발 · 반시계 방향 진행 · 11시 교차 지점에서 1바퀴마다 내부/외부 스왑 (실선 → 점선)</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap justify-center">
+                <div id="statusBanner" class="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0d0f14] border border-slate-700/80 text-xs sm:text-sm font-bold shadow-inner">
+                    <span id="phaseDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span id="phaseText" class="text-slate-100">1바퀴 (실선): 내부조[내부] / 외부조[외부]</span>
+                </div>
+
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 영역 -->
+    <main class="w-full max-w-6xl flex flex-col lg:flex-row gap-4 items-center lg:items-stretch flex-1">
+
+        <!-- 1:1 정사각형 지도 뷰포트 (원본 이미지 + 투명 캔버스 오버레이) -->
+        <div class="w-full lg:flex-1 flex items-center justify-center">
+            <div id="mapViewport" class="relative w-full max-w-[640px] map-viewport bg-[#090b0f] rounded-2xl border border-[#d4af37]/30 overflow-hidden select-none">
+                
+                <!-- 1. 고정 지도 이미지 -->
+                <img id="uploadedMapImg" src="cursed-tower-map.jpg" alt="저주받은 탑 지도" class="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0">
+
+                <!-- 2. 경로 및 실시간 마커 애니메이션 오버레이 캔버스 (1000x1000 내부 좌표계) -->
+                <canvas id="routeCanvas" width="1000" height="1000" class="absolute inset-0 w-full h-full pointer-events-none z-10"></canvas>
+                <!-- 우측 상단 범례 (지도 로드 후 표시) -->
+                <div id="mapLegend" class="absolute top-3 right-3 bg-[#0d0f14]/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-3 shadow-xl pointer-events-none z-20">
+                    <div class="text-[11px] font-bold text-[#d4af37] mb-1.5 border-b border-slate-800 pb-1">조 편성 및 로테이션</div>
+                    <div class="flex items-center gap-2 mb-1">
+                        <span class="w-3 h-3 rounded-full bg-[#ff3b3b] shadow-[0_0_8px_#ff3b3b]"></span>
+                        <span class="text-xs font-bold text-[#ff6b6b]">내부조</span>
+                        <span class="text-[10px] text-slate-400">(1바퀴 내부 → 2바퀴 외부)</span>
+                    </div>
+                    <div class="flex items-center gap-2 mb-2">
+                        <span class="w-3 h-3 rounded-full bg-[#3b82f6] shadow-[0_0_8px_#3b82f6]"></span>
+                        <span class="text-xs font-bold text-[#60a5fa]">외부조</span>
+                        <span class="text-[10px] text-slate-400">(1바퀴 외부 → 2바퀴 내부)</span>
+                    </div>
+                    <div class="pt-1.5 border-t border-slate-800 space-y-1 text-[10px] text-slate-300">
+                        <div class="flex items-center gap-2">
+                            <span class="inline-block w-5 border-t-2 border-slate-200"></span>
+                            <span>실선 : 1바퀴째 경로</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="inline-block w-5 border-t-2 border-dashed border-slate-200"></span>
+                            <span>점선 : 교차 후 2바퀴째 경로</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 교차 지점 통과 스왑 알림 토스트 -->
+                <div id="swapToast" class="hidden absolute top-4 left-1/2 bg-[#d4af37] text-slate-950 font-black px-4 py-2 rounded-full shadow-[0_0_25px_rgba(212,175,55,0.95)] text-xs sm:text-sm tracking-wide swap-toast-anim pointer-events-none z-20 whitespace-nowrap">
+                    🔄 교차 지점 통과! 내부조 ↔ 외부조 구역 교대
+                </div>
+            </div>
+        </div>
+
+        <!-- 우측 제어판 -->
+        <aside class="w-full lg:w-80 bg-[#141821] border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-2xl">
+            <div class="space-y-3.5">
+                <h2 class="text-sm font-bold text-[#d4af37] flex items-center gap-2 border-b border-slate-800 pb-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+                    </svg>
+                    시뮬레이션 제어판
+                </h2>
+
+                <!-- 재생 / 일시정지 / 초기화 -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="playPauseBtn" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#d4af37] hover:bg-[#e5c158] text-slate-950 font-bold text-sm transition shadow-lg shadow-[#d4af37]/20 cursor-pointer">
+                        <span id="playIcon">⏸</span>
+                        <span id="playText">일시정지</span>
+                    </button>
+                    <button id="resetBtn" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm border border-slate-700 transition cursor-pointer">
+                        <span>↺</span>
+                        <span>처음부터</span>
+                    </button>
+                </div>
+
+                <!-- 타임라인 슬라이더 -->
+                <div class="bg-[#0d0f14] p-3 rounded-xl border border-slate-800 space-y-2">
+                    <div class="flex justify-between items-center text-xs">
+                        <span class="text-slate-400 font-medium">진행 타임라인 (2바퀴 순환)</span>
+                        <span id="progressPercent" class="font-mono font-bold text-[#d4af37]">0%</span>
+                    </div>
+                    <input id="timelineSlider" type="range" min="0" max="1000" value="0" class="w-full">
+                    <div class="flex justify-between text-[10px] text-slate-500 font-medium">
+                        <span>출발 (시작)</span>
+                        <span class="text-[#d4af37] font-bold">1차 교차 (50%)</span>
+                        <span>2차 교차 (100%)</span>
+                    </div>
+                </div>
+
+                <!-- 주요 시점 빠른 이동 버튼 -->
+                <div class="grid grid-cols-3 gap-1.5">
+                    <button id="jumpStartBtn" class="py-2 px-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-[11px] transition cursor-pointer">
+                        🚩 출발
+                    </button>
+                    <button id="jumpSwap1Btn" class="py-2 px-1.5 rounded-xl bg-[#d4af37]/15 hover:bg-[#d4af37]/25 border border-[#d4af37]/50 text-[#d4af37] font-bold text-[11px] transition cursor-pointer">
+                        🔄 1차 교차
+                    </button>
+                    <button id="jumpSwap2Btn" class="py-2 px-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/40 text-purple-300 font-bold text-[11px] transition cursor-pointer">
+                        🔄 2차 교차
+                    </button>
+                </div>
+
+                <!-- 애니메이션 배속 -->
+                <div class="space-y-1.5">
+                    <label class="text-xs text-slate-400 font-medium block">애니메이션 배속</label>
+                    <div class="grid grid-cols-4 gap-1 bg-[#0d0f14] p-1 rounded-xl border border-slate-800">
+                        <button data-speed="0.5" class="speed-btn py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer">0.5x</button>
+                        <button data-speed="1" class="speed-btn py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-[#d4af37] shadow transition cursor-pointer">1.0x</button>
+                        <button data-speed="1.5" class="speed-btn py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer">1.5x</button>
+                        <button data-speed="2" class="speed-btn py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer">2.0x</button>
+                    </div>
+                </div>
+
+                <!-- 레이어 표시 설정 -->
+                <div class="space-y-2 bg-[#0d0f14] p-3 rounded-xl border border-slate-800">
+                    <div class="text-xs font-bold text-slate-300 mb-1">표시 레이어 및 투명도</div>
+                    
+                    <label class="flex items-center justify-between text-xs text-slate-200 cursor-pointer py-1">
+                        <span>경로 가이드 선 표시</span>
+                        <input id="toggleGuideLines" type="checkbox" checked class="w-4 h-4 accent-[#d4af37] rounded cursor-pointer">
+                    </label>
+
+                    <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                        <label class="flex items-center gap-2 text-xs font-bold text-[#ff6b6b] cursor-pointer">
+                            <input id="toggleRedTeam" type="checkbox" checked class="w-4 h-4 accent-[#ff3b3b] rounded cursor-pointer">
+                            <span>내부조 표시</span>
+                        </label>
+                        <label class="flex items-center gap-2 text-xs font-bold text-[#60a5fa] cursor-pointer">
+                            <input id="toggleBlueTeam" type="checkbox" checked class="w-4 h-4 accent-[#3b82f6] rounded cursor-pointer">
+                            <span>외부조 표시</span>
+                        </label>
+                    </div>
+
+                    <div class="pt-2 border-t border-slate-800/80 space-y-1">
+                        <div class="flex justify-between text-[11px] text-slate-400">
+                            <span>경로 선 투명도 (기둥 확인용)</span>
+                            <span id="opacityVal" class="font-mono text-[#d4af37]">85%</span>
+                        </div>
+                        <input id="lineOpacitySlider" type="range" min="15" max="100" value="85" class="w-full">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 실시간 조별 상태 카드 & 요약 -->
+            <div class="space-y-2">
+                <div class="bg-[#0d0f14] border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-[11px]">
+                    <div id="redStatusLine" class="flex items-center justify-between px-2 py-1 rounded bg-[#ff3b3b]/10 border border-[#ff3b3b]/30 text-[#ff8585] font-bold">
+                        <span>🔴 내부조</span>
+                        <span>[내부 구역 - 실선] 진행 중</span>
+                    </div>
+                    <div id="blueStatusLine" class="flex items-center justify-between px-2 py-1 rounded bg-[#3b82f6]/10 border border-[#3b82f6]/30 text-[#93c5fd] font-bold">
+                        <span>🔵 외부조</span>
+                        <span>[외부 구역 - 실선] 진행 중</span>
+                    </div>
+                </div>
+
+                <div class="bg-[#0d0f14] border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-400 leading-relaxed">
+                    <span class="text-[#d4af37] font-bold">● 핵심 동선:</span> 중앙 <strong class="text-slate-200">시작(모루)</strong>에서 반시계 방향으로 출발하여, 11시 <strong class="text-[#d4af37]">교차 지점</strong> 통과 시 <strong class="text-[#ff6b6b]">내부조</strong>와 <strong class="text-[#60a5fa]">외부조</strong>가 서로 구역을 교대(실선→점선)합니다.
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        /**
+         * 디아블로 이모탈 저주받은 탑 2개조 교차 파밍 동선 시뮬레이터
+         * - 고정 지도 이미지(cursed-tower-map.jpg) 위에 투명 캔버스 오버레이
+         * - 1000x1000 좌표계 기준 지도 이미지의 실제 통로 및 기둥 위치에 정확히 정렬된 경로
+         */
+
+        // DOM 요소
+        const mapViewport = document.getElementById('mapViewport');
+        const uploadedMapImg = document.getElementById('uploadedMapImg');
+        const routeCanvas = document.getElementById('routeCanvas');
+        const ctx = routeCanvas.getContext('2d');
+        const mapLegend = document.getElementById('mapLegend');
+        const swapToast = document.getElementById('swapToast');
+
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playIcon = document.getElementById('playIcon');
+        const playText = document.getElementById('playText');
+        const resetBtn = document.getElementById('resetBtn');
+        const timelineSlider = document.getElementById('timelineSlider');
+        const progressPercent = document.getElementById('progressPercent');
+        const phaseDot = document.getElementById('phaseDot');
+        const phaseText = document.getElementById('phaseText');
+
+        const jumpStartBtn = document.getElementById('jumpStartBtn');
+        const jumpSwap1Btn = document.getElementById('jumpSwap1Btn');
+        const jumpSwap2Btn = document.getElementById('jumpSwap2Btn');
+        const speedBtns = document.querySelectorAll('.speed-btn');
+
+        const toggleGuideLines = document.getElementById('toggleGuideLines');
+        const toggleRedTeam = document.getElementById('toggleRedTeam');
+        const toggleBlueTeam = document.getElementById('toggleBlueTeam');
+        const lineOpacitySlider = document.getElementById('lineOpacitySlider');
+        const opacityVal = document.getElementById('opacityVal');
+
+        const redStatusLine = document.getElementById('redStatusLine');
+        const blueStatusLine = document.getElementById('blueStatusLine');
+
+        // 애니메이션 상태
+        let isMapReady = false;
+        let isPlaying = true;
+        let progress = 0.0; // 0.0 ~ 1.0 (0.0~0.5: 1바퀴 실선, 0.5~1.0: 교차 후 2바퀴 점선)
+        let speedMultiplier = 1.0;
+        let lineOpacity = 0.85;
+        let lastTimestamp = 0;
+        const BASE_DURATION_MS = 18000; // 1배속 기준 2바퀴 순환 시간
+
+        // ------------------------------------------------------------------
+        // 1. 지도 이미지(1000x1000 좌표계) 실제 통로 기반 웨이포인트
+        // ------------------------------------------------------------------
+        const START_POINT = [500, 515];      // 중앙 대장장이 모루 우측 시작 지점
+        const CROSSOVER_POINT = [218, 305];  // 11시 방향 내부/외부 조 교차 지점
+
+        // [1바퀴째 실선 - 내부조] 시작(500,515) -> 내부 통로 합류 -> 반시계 방향 1바퀴 -> 교차 지점(218,305) 도착
+        const RED_LAP1_COORDS = [
+            [500, 515], [465, 445], [415, 505], [355, 425], [275, 460], [215, 415], [175, 445],
+            [235, 475], [205, 545], [225, 615], [285, 595], [325, 655], [365, 625], [435, 695],
+            [495, 675], [545, 715], [615, 665], [665, 625], [735, 635], [785, 585], [745, 515],
+            [765, 445], [695, 385], [675, 315], [615, 335], [565, 295], [515, 335], [455, 345],
+            [415, 295], [355, 325], [295, 265], [218, 305]
+        ];
+
+        // [1바퀴째 실선 - 외부조] 시작(500,515) -> 좌측 외곽 합류 -> 반시계 방향 외곽 1바퀴 -> 교차 지점(218,305) 도착
+        const BLUE_LAP1_COORDS = [
+            [500, 515], [465, 445], [415, 505], [355, 425], [275, 460], [205, 415], [115, 425],
+            [85, 465],  [85, 485],  [125, 555], [165, 625], [205, 695], [265, 755], [335, 835],
+            [415, 845], [485, 815], [555, 845], [635, 835], [715, 785], [795, 735], [865, 675],
+            [915, 595], [915, 515], [875, 435], [825, 355], [775, 275], [715, 205], [645, 135],
+            [595, 175], [535, 115], [455, 175], [375, 225], [295, 265], [218, 305]
+        ];
+
+        // [2바퀴째 점선 - 외부 루프] 교차 지점(218,305) -> 반시계 방향 외부 1바퀴 -> 교차 지점(218,305) 복귀 (내부조가 2바퀴째 수행)
+        const OUTER_LAP2_COORDS = [
+            [218, 305], [145, 365], [85, 425],  [85, 485],  [125, 555], [165, 625], [205, 695],
+            [265, 755], [335, 835], [415, 845], [485, 815], [555, 845], [635, 835], [715, 785],
+            [795, 735], [865, 675], [915, 595], [915, 515], [875, 435], [825, 355], [775, 275],
+            [715, 205], [645, 135], [595, 175], [535, 115], [455, 175], [375, 225], [295, 265],
+            [218, 305]
+        ];
+
+        // [2바퀴째 점선 - 내부 루프] 교차 지점(218,305) -> 반시계 방향 내부 1바퀴 -> 교차 지점(218,305) 복귀 (외부조가 2바퀴째 수행)
+        const INNER_LAP2_COORDS = [
+            [218, 305], [175, 345], [135, 395], [175, 445], [235, 475], [205, 545], [225, 615],
+            [285, 595], [325, 655], [365, 625], [435, 695], [495, 675], [545, 715], [615, 665],
+            [665, 625], [735, 635], [785, 585], [745, 515], [765, 445], [695, 385], [675, 315],
+            [615, 335], [565, 295], [515, 335], [455, 345], [415, 295], [355, 325], [295, 265],
+            [218, 305]
+        ];
+
+        // ------------------------------------------------------------------
+        // 2. 경로 거리 사전 계산 및 등속 보간 (두 조가 교차 지점에 동시 도착)
+        // ------------------------------------------------------------------
+        function buildPathData(coordPairs) {
+            const points = coordPairs.map(([x, y]) => ({ x, y }));
+            let totalLength = 0;
+            const segments = [];
+            for (let i = 0; i < points.length - 1; i++) {
+                const dx = points[i + 1].x - points[i].x;
+                const dy = points[i + 1].y - points[i].y;
+                const len = Math.hypot(dx, dy);
+                segments.push({
+                    p1: points[i],
+                    p2: points[i + 1],
+                    len,
+                    startDist: totalLength,
+                    endDist: totalLength + len
+                });
+                totalLength += len;
+            }
+            return { points, segments, totalLength };
+        }
+
+        const pathRedLap1 = buildPathData(RED_LAP1_COORDS);
+        const pathBlueLap1 = buildPathData(BLUE_LAP1_COORDS);
+        const pathRedLap2 = buildPathData(OUTER_LAP2_COORDS);  // 내부조 2바퀴 -> 외부(점선)
+        const pathBlueLap2 = buildPathData(INNER_LAP2_COORDS); // 외부조 2바퀴 -> 내부(점선)
+
+        function samplePath(pathData, t) {
+            const clamped = Math.max(0, Math.min(1, t));
+            const targetDist = clamped * pathData.totalLength;
+            for (const seg of pathData.segments) {
+                if (targetDist >= seg.startDist && targetDist <= seg.endDist) {
+                    const localT = seg.len === 0 ? 0 : (targetDist - seg.startDist) / seg.len;
+                    return {
+                        x: seg.p1.x + (seg.p2.x - seg.p1.x) * localT,
+                        y: seg.p1.y + (seg.p2.y - seg.p1.y) * localT,
+                        angle: Math.atan2(seg.p2.y - seg.p1.y, seg.p2.x - seg.p1.x)
+                    };
+                }
+            }
+            const last = pathData.points[pathData.points.length - 1];
+            return { x: last.x, y: last.y, angle: 0 };
+        }
+
+        // ------------------------------------------------------------------
+        // 3. 고정 지도 이미지 (cursed-tower-map.jpg) 로드
+        // ------------------------------------------------------------------
+        uploadedMapImg.addEventListener('load', () => { isMapReady = true; });
+        if (uploadedMapImg.complete && uploadedMapImg.naturalWidth) isMapReady = true;
+
+        // ------------------------------------------------------------------
+        // 4. 오버레이 캔버스 렌더링 함수들 (1000x1000 내부 좌표계)
+        // ------------------------------------------------------------------
+        function drawLandmarks(isSwapMoment) {
+            // 1) 중앙 시작 지점 마커 [500, 515]
+            const [sx, sy] = START_POINT;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#f8fafc';
+            ctx.stroke();
+
+            ctx.font = 'bold 20px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = 'rgba(0,0,0,0.95)';
+            ctx.shadowBlur = 5;
+            ctx.fillText('시작', sx + 20, sy + 7);
+            ctx.restore();
+
+            // 2) 11시 방향 교차 지점 [218, 305]
+            const [cx, cy] = CROSSOVER_POINT;
+            const pulse = Math.sin(Date.now() / 160) * 4;
+            const ringRadius = isSwapMoment ? 42 + pulse * 1.4 : 30 + pulse * 0.6;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, ringRadius, 0, Math.PI * 2);
+            ctx.fillStyle = isSwapMoment ? 'rgba(250, 204, 21, 0.42)' : 'rgba(212, 175, 55, 0.24)';
+            ctx.fill();
+            ctx.lineWidth = isSwapMoment ? 4 : 2.5;
+            ctx.strokeStyle = '#facc15';
+            ctx.stroke();
+
+            // 교차 지점 라벨
+            ctx.font = 'bold 19px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#fef08a';
+            ctx.shadowColor = 'rgba(0,0,0,0.95)';
+            ctx.shadowBlur = 6;
+            ctx.fillText('교차 지점', cx - 18, cy - 44);
+            ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+            ctx.fillStyle = '#e2e8f0';
+            ctx.fillText('(1바퀴마다 스왑)', cx - 18, cy - 24);
+            ctx.restore();
+        }
+
+        function drawRoutePolyline(coords, color, isDashed, alpha, width = 4.5) {
+            if (alpha <= 0.01) return;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            if (isDashed) {
+                ctx.setLineDash([14, 11]);
+            }
+            ctx.beginPath();
+            coords.forEach(([x, y], idx) => {
+                if (idx === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawAnimatedTrail(pathData, t, color, isDashed, alpha) {
+            if (t <= 0 || alpha <= 0.01) return;
+            const targetDist = Math.min(1, t) * pathData.totalLength;
+
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, alpha * 1.15);
+            ctx.beginPath();
+            ctx.moveTo(pathData.points[0].x, pathData.points[0].y);
+
+            for (const seg of pathData.segments) {
+                if (targetDist >= seg.endDist) {
+                    ctx.lineTo(seg.p2.x, seg.p2.y);
+                } else if (targetDist > seg.startDist) {
+                    const localT = (targetDist - seg.startDist) / seg.len;
+                    ctx.lineTo(
+                        seg.p1.x + (seg.p2.x - seg.p1.x) * localT,
+                        seg.p1.y + (seg.p2.y - seg.p1.y) * localT
+                    );
+                    break;
+                }
+            }
+
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 7.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 14;
+            if (isDashed) {
+                ctx.setLineDash([15, 11]);
+            }
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawSquadMarker(pos, color, label, subLabel) {
+            ctx.save();
+
+            // 외곽 글로우
+            const glow = ctx.createRadialGradient(pos.x, pos.y, 4, pos.x, pos.y, 34);
+            glow.addColorStop(0, color);
+            glow.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, 34, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 진행 방향 화살표(Chevron)
+            ctx.save();
+            ctx.translate(pos.x, pos.y);
+            ctx.rotate(pos.angle);
+            ctx.beginPath();
+            ctx.moveTo(25, 0);
+            ctx.lineTo(11, -9);
+            ctx.lineTo(11, 9);
+            ctx.closePath();
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.restore();
+
+            // 마커 코어 원
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, 14, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#ffffff';
+            ctx.stroke();
+
+            // 상단 플로팅 배지
+            const bw = 104;
+            const bh = 38;
+            const bx = pos.x - bw / 2;
+            const by = pos.y - 56;
+
+            ctx.fillStyle = 'rgba(13, 15, 20, 0.92)';
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bw, bh, 8);
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = color;
+            ctx.stroke();
+
+            ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(label, pos.x, by + 16);
+
+            ctx.font = 'bold 11px "Noto Sans KR", sans-serif';
+            ctx.fillStyle = '#fde047';
+            ctx.fillText(subLabel, pos.x, by + 31);
+
+            ctx.restore();
+        }
+
+        // ------------------------------------------------------------------
+        // 5. 메인 애니메이션 루프
+        // ------------------------------------------------------------------
+        function animate(timestamp) {
+            if (!lastTimestamp) lastTimestamp = timestamp;
+            const dt = timestamp - lastTimestamp;
+            lastTimestamp = timestamp;
+
+            if (isMapReady && isPlaying) {
+                progress += (dt / BASE_DURATION_MS) * speedMultiplier;
+                if (progress >= 1.0) {
+                    progress = progress % 1.0;
+                }
+                timelineSlider.value = Math.round(progress * 1000);
+            }
+
+            // 진행도 및 구간 계산
+            progressPercent.textContent = `${Math.round(progress * 100)}%`;
+            const isLap2 = progress >= 0.5;
+            const lapProgress = isLap2 ? (progress - 0.5) * 2 : progress * 2;
+            const isSwapMoment = (progress >= 0.475 && progress <= 0.545) || (progress >= 0.965);
+
+            // 상단 및 우측 실시간 상태 업데이트
+            if (isSwapMoment) {
+                if (isMapReady) swapToast.classList.remove('hidden');
+                phaseDot.className = 'w-2.5 h-2.5 rounded-full bg-yellow-400 animate-ping';
+                phaseText.textContent = isLap2
+                    ? '🔄 1차 교차! 내부조[외부·점선] ↔ 외부조[내부·점선]'
+                    : '🔄 2차 교차! 초기 구역으로 재교대 (점선 → 실선)';
+            } else {
+                swapToast.classList.add('hidden');
+                if (!isLap2) {
+                    phaseDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+                    phaseText.textContent = '1바퀴 (실선): 내부조[내부] / 외부조[외부]';
+                } else {
+                    phaseDot.className = 'w-2.5 h-2.5 rounded-full bg-purple-400 animate-ping';
+                    phaseText.textContent = '2바퀴 (점선): 내부조[외부] / 외부조[내부]';
+                }
+            }
+
+            redStatusLine.lastElementChild.textContent = !isLap2
+                ? '[내부 구역 - 실선] 진행 중'
+                : '[외부 구역 - 점선] 진행 중';
+
+            blueStatusLine.lastElementChild.textContent = !isLap2
+                ? '[외부 구역 - 실선] 진행 중'
+                : '[내부 구역 - 점선] 진행 중';
+
+            // 캔버스 렌더링 (투명 배경 위에 경로와 마커만 그림)
+            ctx.clearRect(0, 0, 1000, 1000);
+
+            if (isMapReady) {
+                drawLandmarks(isSwapMoment);
+
+                const showGuides = toggleGuideLines.checked;
+                const showRed = toggleRedTeam.checked;
+                const showBlue = toggleBlueTeam.checked;
+
+                if (showGuides) {
+                    if (showRed) {
+                        drawRoutePolyline(RED_LAP1_COORDS, '#ff3b3b', false, lineOpacity * (isLap2 ? 0.32 : 0.85), 4.5);
+                        drawRoutePolyline(OUTER_LAP2_COORDS, '#ff3b3b', true, lineOpacity * (isLap2 ? 0.9 : 0.45), 4.5);
+                    }
+                    if (showBlue) {
+                        drawRoutePolyline(BLUE_LAP1_COORDS, '#3b82f6', false, lineOpacity * (isLap2 ? 0.32 : 0.85), 4.5);
+                        drawRoutePolyline(INNER_LAP2_COORDS, '#3b82f6', true, lineOpacity * (isLap2 ? 0.9 : 0.45), 4.5);
+                    }
+
+                    // 현재 이동 중인 궤적 하이라이트
+                    if (!isLap2) {
+                        if (showRed) drawAnimatedTrail(pathRedLap1, lapProgress, '#ff5252', false, lineOpacity);
+                        if (showBlue) drawAnimatedTrail(pathBlueLap1, lapProgress, '#60a5fa', false, lineOpacity);
+                    } else {
+                        if (showRed) drawAnimatedTrail(pathRedLap2, lapProgress, '#ff5252', true, lineOpacity);
+                        if (showBlue) drawAnimatedTrail(pathBlueLap2, lapProgress, '#60a5fa', true, lineOpacity);
+                    }
+                }
+
+                // 현재 위치 계산 및 마커 렌더링
+                const redPos = !isLap2
+                    ? samplePath(pathRedLap1, lapProgress)
+                    : samplePath(pathRedLap2, lapProgress);
+
+                const bluePos = !isLap2
+                    ? samplePath(pathBlueLap1, lapProgress)
+                    : samplePath(pathBlueLap2, lapProgress);
+
+                if (showBlue) {
+                    drawSquadMarker(
+                        bluePos,
+                        '#2563eb',
+                        '외부조',
+                        !isLap2 ? '외부 (실선)' : '내부 (점선)'
+                    );
+                }
+                if (showRed) {
+                    drawSquadMarker(
+                        redPos,
+                        '#dc2626',
+                        '내부조',
+                        !isLap2 ? '내부 (실선)' : '외부 (점선)'
+                    );
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // ------------------------------------------------------------------
+        // 6. 컨트롤 이벤트 바인딩
+        // ------------------------------------------------------------------
+        playPauseBtn.addEventListener('click', () => {
+            isPlaying = !isPlaying;
+            if (isPlaying) {
+                playIcon.textContent = '⏸';
+                playText.textContent = '일시정지';
+            } else {
+                playIcon.textContent = '▶';
+                playText.textContent = '재생하기';
+            }
+        });
+
+        resetBtn.addEventListener('click', () => {
+            progress = 0;
+            timelineSlider.value = 0;
+        });
+
+        timelineSlider.addEventListener('input', (e) => {
+            progress = parseInt(e.target.value, 10) / 1000;
+        });
+
+        jumpStartBtn.addEventListener('click', () => {
+            progress = 0.0;
+            timelineSlider.value = 0;
+        });
+
+        jumpSwap1Btn.addEventListener('click', () => {
+            progress = 0.498;
+            timelineSlider.value = 498;
+        });
+
+        jumpSwap2Btn.addEventListener('click', () => {
+            progress = 0.985;
+            timelineSlider.value = 985;
+        });
+
+        speedBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                speedMultiplier = parseFloat(btn.dataset.speed);
+                speedBtns.forEach(b => {
+                    b.className = 'speed-btn py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer';
+                });
+                btn.className = 'speed-btn py-1.5 rounded-lg text-xs font-bold bg-slate-800 text-[#d4af37] shadow transition cursor-pointer';
+            });
+        });
+
+        lineOpacitySlider.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value, 10);
+            lineOpacity = val / 100;
+            opacityVal.textContent = `${val}%`;
+        });
+
+        requestAnimationFrame(animate);
+    </script>
+</body>
+</html>

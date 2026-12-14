@@ -130,3 +130,32 @@ WIDGETS["exp-calc"] = function (root) {
   });
   draw();
 };
+
+/* =========================================================
+ * 저주받은 탑 동선 시뮬레이터 — tips/tools/cursed-tower.html 을 페이지 안에 넣습니다.
+ *   md 파일에 {{widget:cursed-tower}} 한 줄을 쓰면 이 자리에 나타납니다.
+ *   지도 이미지: tips/tools/cursed-tower-map.jpg (같은 이름으로 바꿔 넣으면 교체됩니다)
+ * ========================================================= */
+WIDGETS["cursed-tower"] = function (root) {
+  const src = "tools/cursed-tower.html";
+  root.innerHTML = `
+    <div class="sim-frame">
+      <iframe src="${src}" title="저주받은 탑 동선 시뮬레이터"></iframe>
+      <p class="sim-open"><a href="${src}" target="_blank" rel="noopener">새 창에서 크게 보기 ↗</a></p>
+    </div>`;
+  const frame = root.querySelector("iframe");
+  // 시뮬레이터 내용 높이에 맞춰 iframe 높이를 자동 조절
+  let watched = null;
+  const hook = () => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || doc.URL === "about:blank" || !doc.body || doc.body === watched) return;
+      watched = doc.body;
+      const fit = () => (frame.style.height = Math.ceil(watched.offsetHeight) + "px");
+      new ResizeObserver(fit).observe(watched);
+      fit();
+    } catch (e) {}
+  };
+  frame.addEventListener("load", hook);
+  hook();
+};

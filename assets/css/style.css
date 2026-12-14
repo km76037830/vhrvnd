@@ -248,3 +248,8 @@ summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.
 .calc-summary span { display: block; color: var(--muted); font-size: 0.82rem; }
 .calc-summary strong { font-size: 1.3rem; color: var(--accent); }
 .calc-note { color: var(--muted); font-size: 0.85rem; }
+
+/* 시뮬레이터(iframe) 위젯 */
+.sim-frame { margin: 8px 0 24px; }
+.sim-frame iframe { display: block; box-sizing: content-box; width: calc(100% - 2px); height: 1100px; border: 1px solid var(--border); border-radius: var(--radius); background: #0d0f14; }
+.sim-open { margin: 8px 0 0; text-align: right; font-size: 0.9rem; }

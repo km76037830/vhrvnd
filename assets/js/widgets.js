@@ -137,7 +137,7 @@ WIDGETS["exp-calc"] = function (root) {
  *   지도 이미지: tips/tools/cursed-tower-map.jpg (같은 이름으로 바꿔 넣으면 교체됩니다)
  * ========================================================= */
 WIDGETS["cursed-tower"] = function (root) {
-  const src = "tools/cursed-tower.html?v=20261214d"; // 시뮬레이터를 고치면 v= 값을 바꿔 주세요 (캐시 방지)
+  const src = "tools/cursed-tower.html?v=20261214e"; // 시뮬레이터를 고치면 v= 값을 바꿔 주세요 (캐시 방지)
   root.innerHTML = `
     <div class="sim-frame">
       <iframe src="${src}" title="저주받은 탑 동선 시뮬레이터"></iframe>

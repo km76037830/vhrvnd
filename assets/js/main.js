@@ -239,7 +239,7 @@ async function renderDocView(el, { items, folder, idOf, tagsOf }) {
   }
   document.title = `${p.title} | ${SITE.name} ${SITE.suffix}`;
   try {
-    const res = await fetch(url(folder + p.file));
+    const res = await fetch(url(folder + p.file), { cache: "no-cache" }); // 글을 고치면 바로 보이도록 매번 서버에 확인
     if (!res.ok) throw new Error(res.status);
     const md = await res.text();
     MD_BASE = url(folder + p.file.replace(/[^\/]*$/, ""));

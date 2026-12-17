@@ -242,6 +242,7 @@ async function renderDocView(el, { items, folder, idOf, tagsOf }) {
     const res = await fetch(url(folder + p.file));
     if (!res.ok) throw new Error(res.status);
     const md = await res.text();
+    MD_BASE = url(folder + p.file.replace(/[^\/]*$/, ""));
     el.innerHTML = `
       <div class="notice-head view-meta">${tagsOf(p)}<span class="notice-date">${escapeHtml(p.date)}</span></div>
       <div class="md">${mdToHtml(md)}</div>`;
@@ -271,8 +272,14 @@ function slugify(text) {
     .replace(/\s/g, "-");
 }
 
+// md 안의 이미지 경로(![설명](img/a.jpg))는 md 파일이 있는 폴더 기준입니다. renderDocView 가 설정합니다.
+let MD_BASE = "";
+
 function mdInline(s) {
   return escapeHtml(s)
+    .replace(/!\[([^\]]*)\]\(([\w.\/-]+\.(?:png|jpe?g|gif|webp))\)/gi, (_, alt, src) =>
+      `<a class="md-img" href="${MD_BASE}${src}" target="_blank" rel="noopener"><img src="${MD_BASE}${src}" alt="${alt}" loading="lazy"></a>`
+    )
     .replace(/\\([\\`*_{}\[\]()#+\-.!~|>])/g, "$1")
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")

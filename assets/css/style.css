@@ -253,3 +253,8 @@ summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 0.
 .sim-frame { margin: 8px 0 24px; }
 .sim-frame iframe { display: block; box-sizing: content-box; width: calc(100% - 2px); height: 1100px; border: 1px solid var(--border); border-radius: var(--radius); background: #0d0f14; }
 .sim-open { margin: 8px 0 0; text-align: right; font-size: 0.9rem; }
+
+/* md 본문 이미지 (누르면 원본 크기로 새 창) */
+.md .md-img { display: block; width: fit-content; max-width: 100%; margin: 10px 0 14px; }
+.md .md-img img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 10px; }
+.md li .md-img { margin: 8px 0 12px; }
